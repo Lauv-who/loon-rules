@@ -1,0 +1,61 @@
+name: Sync Crypto Rules
+
+on:
+  schedule:
+    - cron: '30 20 * * *' # 每天北京时间 04:30（与前 6 个任务错峰）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Fetch and Merge Crypto Rules with Comments
+        run: |
+          mkdir -p rules
+          out="rules/Crypto.list"
+          : > "$out"
+
+          append_source() {
+            local label="$1"
+            local url="$2"
+            local tmp_file
+            tmp_file="$(mktemp)"
+
+            if curl -fsSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" "$url" -o "$tmp_file"; then
+              {
+                printf '\n# === %s ===\n' "$label"
+                tr -d '\r' < "$tmp_file" | grep -Ev '^\s*(#|//|$)'
+              } >> "$out"
+            else
+              echo "::warning::Failed to fetch [$label] ($url), skipped."
+            fi
+            rm -f "$tmp_file"
+          }
+
+          # 币安 Binance
+          append_source "blackmatrix7 / Binance.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Binance/Binance.list"
+          # 欧易 OKX
+          append_source "blackmatrix7 / OKX.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/OKX/OKX.list"
+          # 加密货币通用合集 Crypto
+          append_source "blackmatrix7 / Crypto.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Crypto/Crypto.list"
+
+          awk '/^\s*#/ || !seen[$0]++' "$out" > "${out}.tmp" && mv "${out}.tmp" "$out"
+
+      - name: Commit Crypto List Safely
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add rules/Crypto.list
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync Crypto.list"
+            git pull --rebase --autostash origin main
+            git push
+          fi
