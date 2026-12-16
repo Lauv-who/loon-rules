@@ -2,7 +2,7 @@ name: Sync SNS Rules
 
 on:
   schedule:
-    - cron: '10 20 * * *'
+    - cron: '10 20 * * *' # 每天北京时间 04:10
   workflow_dispatch:
 
 permissions:
@@ -14,18 +14,41 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Fetch and Merge SNS Rules
+      - name: Fetch and Merge SNS Rules with Comments
         run: |
           mkdir -p rules
-          curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/Facebook.list \
-            https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/RedBook.list \
-            https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/GitHub/GitHub.list \
-            https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Discord/Discord.list \
-            https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Reddit/Reddit.list \
-          | tr -d '\r' | grep -Ev '^\s*(#|//|$)' | awk '!seen[$0]++' > rules/SNS.list
+          out="rules/SNS.list"
+          : > "$out"
 
-      - name: Commit SNS List
+          append_source() {
+            local label="$1"
+            local url="$2"
+            {
+              printf '\n# === %s ===\n' "$label"
+              curl -fsSL --retry 3 --retry-delay 2 "$url" \
+                | tr -d '\r' | grep -Ev '^\s*(#|//|$)'
+            } >> "$out"
+          }
+
+          # Facebook
+          append_source "fmz200 / wool_scripts (Facebook.list)" \
+            "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/Facebook.list"
+          # 小红书
+          append_source "fmz200 / wool_scripts (RedBook.list)" \
+            "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/RedBook.list"
+          # GitHub
+          append_source "blackmatrix7 / GitHub.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/GitHub/GitHub.list"
+          # Discord
+          append_source "blackmatrix7 / Discord.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Discord/Discord.list"
+          # Reddit
+          append_source "blackmatrix7 / Reddit.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Reddit/Reddit.list"
+
+          awk '/^\s*#/ || !seen[$0]++' "$out" > "${out}.tmp" && mv "${out}.tmp" "$out"
+
+      - name: Commit SNS List Safely
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
