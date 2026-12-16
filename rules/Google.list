@@ -1,4 +1,7 @@
+
+# === blackmatrix7 / GoogleVoice.list ===
 DOMAIN,lens.l.google.com
+# === blackmatrix7 / YouTube.list ===
 DOMAIN-SUFFIX,ggpht.cn
 DOMAIN-SUFFIX,ggpht.com
 DOMAIN-SUFFIX,googlevideo.com
@@ -189,6 +192,7 @@ USER-AGENT,com.google.ios.youtubemusic*
 IP-CIDR,172.110.32.0/21,no-resolve
 IP-CIDR,216.73.80.0/20,no-resolve
 IP-CIDR6,2620:120:e000::/40,no-resolve
+# === blackmatrix7 / Google.list ===
 DOMAIN,voice.telephony.goog
 DOMAIN-SUFFIX,0emm.com
 DOMAIN-SUFFIX,1e100.net
