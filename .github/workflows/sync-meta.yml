@@ -1,0 +1,127 @@
+# Meta / Instagram 相关应用规则同步工作流（分节保留注释，合并生成 rules/Meta.list）
+name: Sync Meta Rules (Instagram, Threads & Facebook)
+
+on:
+  schedule:
+    # 每天 UTC 20:50 自动执行（北京时间凌晨 04:50，与其余规则错峰）
+    - cron: '50 20 * * *'
+  # 允许在 GitHub Actions 面板手动点击触发，便于修改后立即测试或更新
+  workflow_dispatch:
+
+permissions:
+  # 仅授予当前仓库读写权限，用于自动提交更新后的规则文件
+  contents: write
+
+jobs:
+  sync-rules:
+    runs-on: ubuntu-latest
+    steps:
+      # 拉取当前仓库代码
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 分别拉取、校验、清洗各源规则，带分组注释写入 rules/Meta.list 并全局去重
+      - name: Fetch, validate, annotate and merge Meta rules
+        run: |
+          # 任一命令失败、使用未定义变量或管道报错时立即终止，防止写出残缺文件
+          set -euo pipefail
+
+          # 准备输出目录与临时工作区
+          mkdir -p rules /tmp/meta_rules
+          TMP_BODY="/tmp/meta_rules/body.txt"
+          OUT_FILE="rules/Meta.list"
+
+          # 清空临时正文文件，并使用关联数组记录已出现过的规则条目（注释行除外）
+          : > "$TMP_BODY"
+          declare -A SEEN_RULES=()
+          TOTAL_RULES=0
+
+          # 格式："分组注释名称|规则源直链"
+          SOURCES=(
+            "Instagram|https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Instagram/Instagram.list"
+            "Threads|https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Threads/Threads.list"
+            "Facebook|https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Facebook/Facebook.list"
+          )
+
+          for entry in "${SOURCES[@]}"; do
+            LABEL="${entry%%|*}"
+            URL="${entry#*|}"
+            FILE_TMP=$(mktemp /tmp/meta_rules/src.XXXXXX)
+
+            echo "Fetching [$LABEL]: $URL"
+            # 最多重试 3 次，每次间隔 5 秒，单次请求超时 30 秒
+            curl -fsSL --retry 3 --retry-delay 5 --max-time 30 "$URL" -o "$FILE_TMP"
+
+            # 校验 1：下载内容不能为空
+            if [ ! -s "$FILE_TMP" ]; then
+              echo "::error::Downloaded file is empty for [$LABEL]: $URL"
+              exit 1
+            fi
+            # 校验 2：拦截 404/限流/拦截页返回的 HTML 内容，避免污染规则
+            if grep -qiE '<!DOCTYPE|<html' "$FILE_TMP"; then
+              echo "::error::Downloaded file looks like an HTML error page for [$LABEL]: $URL"
+              exit 1
+            fi
+
+            # 清洗单源规则：去 CR、去首尾空格、剔除原注释/空行、仅保留 Loon 支持的规则类型
+            CLEAN_SRC=$(
+              sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$FILE_TMP" \
+                | grep -vE '^(#|;|//|$)' \
+                | grep -E '^(DOMAIN|DOMAIN-SUFFIX|DOMAIN-KEYWORD|DOMAIN-WILDCARD|IP-CIDR|IP-CIDR6|IP-ASN|GEOIP|URL-REGEX|USER-AGENT|AND|OR|NOT),' || true
+            )
+
+            if [ -z "$CLEAN_SRC" ]; then
+              echo "::error::No valid rules extracted for [$LABEL]: $URL"
+              exit 1
+            fi
+
+            # 写入该分组的注释头，并逐条去重追加有效规则
+            {
+              echo ""
+              echo "# ========== $LABEL =========="
+            } >> "$TMP_BODY"
+
+            ADDED_IN_SECTION=0
+            while IFS= read -r line; do
+              if [ -z "${SEEN_RULES[$line]+x}" ]; then
+                SEEN_RULES["$line"]=1
+                echo "$line" >> "$TMP_BODY"
+                TOTAL_RULES=$((TOTAL_RULES + 1))
+                ADDED_IN_SECTION=$((ADDED_IN_SECTION + 1))
+              fi
+            done <<< "$CLEAN_SRC"
+
+            echo "[$LABEL] added $ADDED_IN_SECTION unique rules."
+          done
+
+          # 校验 3：合并后总规则数过少时视为异常中断，保留原有 rules/Meta.list
+          if [ "$TOTAL_RULES" -lt 10 ]; then
+            echo "::error::Total rule count ($TOTAL_RULES) is unexpectedly low, aborting update."
+            exit 1
+          fi
+
+          # 写入文件头部元信息与带分组注释的规则正文
+          {
+            echo "# Name: Meta Rules (Instagram, Threads & Facebook)"
+            echo "# Updated: $(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S %Z')"
+            echo "# Total: $TOTAL_RULES"
+            cat "$TMP_BODY"
+          } > "$OUT_FILE"
+
+          echo "Successfully generated $OUT_FILE with $TOTAL_RULES unique rules."
+
+      # 仅在 rules/Meta.list 实际发生变化时才提交并推送
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add rules/Meta.list
+          # 若无实质变更则正常退出，避免产生空提交报错
+          if git diff --cached --quiet; then
+            echo "No changes detected in rules/Meta.list."
+            exit 0
+          fi
+
+          git commit -m "chore(rules): update Meta.list"
+          git push
