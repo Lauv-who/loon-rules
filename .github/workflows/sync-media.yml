@@ -2,7 +2,7 @@ name: Sync Media Rules
 
 on:
   schedule:
-    - cron: '10 20 * * *' # 每天北京时间 04:10
+    - cron: '15 20 * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,19 +12,25 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
       - name: Fetch and Merge Media Rules
         run: |
           mkdir -p rules
-          curl -fsSL \
+          curl -fsSL --retry 3 --retry-delay 2 \
             https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Spotify/Spotify.list \
             https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/AppleTV/AppleTV.list \
             https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/PrimeVideo/PrimeVideo.list \
             https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/GlobalMedia/GlobalMedia.list \
           | tr -d '\r' | grep -Ev '^\s*(#|//|$)' | awk '!seen[$0]++' > rules/Media.list
+
       - name: Commit Media List
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add rules/Media.list
-          git diff --staged --quiet || (git commit -m "chore: sync Media.list" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync Media.list"
+            git pull --rebase --autostash origin main
+            git push
+          fi
