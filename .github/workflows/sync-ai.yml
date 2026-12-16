@@ -1,0 +1,91 @@
+# 人工智能规则同步工作流（合并可莉 AI.lsr 与 blackmatrix7 四大 AI 细则至 rules/AI.list）
+name: Sync AI Rules
+
+on:
+  schedule:
+    # 每天 UTC 20:20 自动执行（北京时间凌晨 04:20，与其余规则错峰）
+    - cron: '20 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch and Merge AI Rules with Comments
+        run: |
+          set -euo pipefail
+
+          mkdir -p rules /tmp/ai_rules
+          tmp_out="/tmp/ai_rules/AI.list.tmp"
+          out="rules/AI.list"
+          : > "$tmp_out"
+
+          append_source() {
+            local label="$1"
+            local url="$2"
+            local src_tmp
+            src_tmp=$(mktemp /tmp/ai_rules/src.XXXXXX)
+
+            echo "Fetching [$label]: $url"
+            curl -fsSL --retry 3 --retry-delay 5 --max-time 30 "$url" -o "$src_tmp"
+
+            # 校验非空且非 HTML 报错页，防止上游波动清空现有 rules/AI.list
+            if [ ! -s "$src_tmp" ]; then
+              echo "::error::Downloaded file is empty for [$label]: $url"
+              exit 1
+            fi
+            if grep -qiE '<!DOCTYPE|<html' "$src_tmp"; then
+              echo "::error::Downloaded file looks like an HTML error page for [$label]: $url"
+              exit 1
+            fi
+
+            {
+              printf '\n# === %s ===\n' "$label"
+              tr -d '\r' < "$src_tmp" \
+                | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+                | grep -Ev '^(#|;|//|$)' \
+                | grep -E '^(DOMAIN|DOMAIN-SUFFIX|DOMAIN-KEYWORD|DOMAIN-WILDCARD|IP-CIDR|IP-CIDR6|IP-ASN|GEOIP|URL-REGEX|USER-AGENT|AND|OR|NOT),' || true
+            } >> "$tmp_out"
+          }
+
+          # 1. 可莉全量 AI 聚合底座（放在首位优先匹配）
+          append_source "kelee / AI.lsr" \
+            "https://kelee.one/Tool/Loon/Lsr/AI.lsr"
+
+          # 2. blackmatrix7 四大 AI 细则增量补充
+          append_source "blackmatrix7 / Anthropic.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Anthropic/Anthropic.list"
+          append_source "blackmatrix7 / OpenAI.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/OpenAI/OpenAI.list"
+          append_source "blackmatrix7 / Gemini.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Gemini/Gemini.list"
+          append_source "blackmatrix7 / Copilot.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Copilot/Copilot.list"
+
+          # 保留所有 # 分组注释，对规则行全局去重并校验总行数
+          awk '/^\s*#/ || !seen[$0]++' "$tmp_out" > "${tmp_out}.dedup"
+          rule_count=$(grep -Ev '^\s*(#|$)' "${tmp_out}.dedup" | wc -l | tr -d ' ')
+          if [ "$rule_count" -lt 30 ]; then
+            echo "::error::Merged AI rule count ($rule_count) is unexpectedly low, aborting."
+            exit 1
+          fi
+
+          # 全部校验通过后原子替换正式规则文件
+          mv "${tmp_out}.dedup" "$out"
+          echo "Successfully updated $out ($rule_count unique rules)."
+
+      - name: Commit AI List Safely
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rules/AI.list
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync AI.list"
+            git pull --rebase --autostash origin main
+            git push
+          fi
