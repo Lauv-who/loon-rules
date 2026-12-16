@@ -1,0 +1,74 @@
+name: Sync Bili_HKTW Rules
+
+on:
+  schedule:
+    - cron: '25 20 * * *' # 每天北京时间 04:25（与前 5 个任务错峰）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Fetch and Merge HKTW Rules with Comments
+        run: |
+          mkdir -p rules
+          out="rules/HKTW.list"
+          : > "$out"
+
+          append_source() {
+            local label="$1"
+            local url="$2"
+            local tmp_file
+            tmp_file="$(mktemp)"
+
+            if curl -fsSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" "$url" -o "$tmp_file"; then
+              {
+                printf '\n# === %s ===\n' "$label"
+                tr -d '\r' < "$tmp_file" | grep -Ev '^\s*(#|//|$)'
+              } >> "$out"
+            else
+              echo "::warning::Failed to fetch [$label] ($url), skipped."
+            fi
+            rm -f "$tmp_file"
+          }
+
+          # 哔哩哔哩
+          append_source "blackmatrix7 / BiliBili.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/BiliBili/BiliBili.list"
+          # 哔哩哔哩国际
+          append_source "blackmatrix7 / BiliBiliIntl.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/BiliBiliIntl/BiliBiliIntl.list"
+          # 动画疯 & 巴哈姆特
+          append_source "blackmatrix7 / Bahamut.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Bahamut/Bahamut.list"
+          # Line
+          append_source "blackmatrix7 / Line.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Line/Line.list"
+
+          # Dcard（无独立上游仓库，直接内建核心域名）
+          cat << 'EOF' >> "$out"
+
+# === Dcard ===
+DOMAIN-SUFFIX,dcard.tw
+DOMAIN-SUFFIX,dcard.cc
+DOMAIN-SUFFIX,dcard.hk
+DOMAIN-SUFFIX,dcard.io
+EOF
+
+          awk '/^\s*#/ || !seen[$0]++' "$out" > "${out}.tmp" && mv "${out}.tmp" "$out"
+
+      - name: Commit HKTW List Safely
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add rules/HKTW.list
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync HKTW.list"
+            git pull --rebase --autostash origin main
+            git push
+          fi
