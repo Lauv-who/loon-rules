@@ -1,0 +1,29 @@
+name: Sync Reject Rules
+
+on:
+  schedule:
+    - cron: '0 20 * * *' # 每天北京时间 04:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and Merge Reject Rules
+        run: |
+          mkdir -p rules
+          curl -fsSL \
+            https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/apple_update.list \
+            https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/rejectAd.list \
+            https://raw.githubusercontent.com/ConnersHua/RuleGo/master/Surge/Ruleset/Extra/Reject/Advertising.list \
+          | tr -d '\r' | grep -Ev '^\s*(#|//|$)' | awk '!seen[$0]++' > rules/Reject.list
+      - name: Commit Reject List
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add rules/Reject.list
+          git diff --staged --quiet || (git commit -m "chore: sync Reject.list" && git push)
