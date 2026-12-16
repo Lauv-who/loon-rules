@@ -54,8 +54,6 @@ jobs:
           }
 
           # 1. 可莉全量 AI 聚合底座（放在首位优先匹配）
-          append_source "kelee / AI.lsr" \
-            "https://kelee.one/Tool/Loon/Lsr/AI.lsr"
 
           # 2. blackmatrix7 四大 AI 细则增量补充
           append_source "blackmatrix7 / Anthropic.list" \
