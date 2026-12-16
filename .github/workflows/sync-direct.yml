@@ -2,7 +2,7 @@ name: Sync Direct Rules
 
 on:
   schedule:
-    - cron: '5 20 * * *' # 每天北京时间 04:05
+    - cron: '5 20 * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,18 +12,24 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
       - name: Fetch and Merge Direct Rules
         run: |
           mkdir -p rules
-          curl -fsSL \
+          curl -fsSL --retry 3 --retry-delay 2 \
             https://kelee.one/Tool/Loon/Lsr/SpeedtestChina.lsr \
             https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/WeChat/WeChat.list \
             https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/NetEaseMusic/NetEaseMusic.list \
           | tr -d '\r' | grep -Ev '^\s*(#|//|$)' | awk '!seen[$0]++' > rules/Direct.list
+
       - name: Commit Direct List
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add rules/Direct.list
-          git diff --staged --quiet || (git commit -m "chore: sync Direct.list" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync Direct.list"
+            git pull --rebase --autostash origin main
+            git push
+          fi
