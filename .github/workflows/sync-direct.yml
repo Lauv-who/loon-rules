@@ -30,9 +30,6 @@ jobs:
             } >> "$out"
           }
 
-          # 国内测速
-          append_source "kelee.one / SpeedtestChina.lsr" \
-            "https://kelee.one/Tool/Loon/Lsr/SpeedtestChina.lsr"
           # 微信服务
           append_source "blackmatrix7 / WeChat.list" \
             "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/WeChat/WeChat.list"
