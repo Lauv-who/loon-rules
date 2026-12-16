@@ -12,27 +12,53 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
       - name: Fetch and Merge SNS Rules with Comments
         run: |
-          mkdir -p rules
+          set -euo pipefail
+
+          mkdir -p rules /tmp/sns_rules
+          tmp_out="/tmp/sns_rules/SNS.list.tmp"
           out="rules/SNS.list"
-          : > "$out"
+          : > "$tmp_out"
 
           append_source() {
             local label="$1"
             local url="$2"
+            local src_tmp
+            src_tmp=$(mktemp /tmp/sns_rules/src.XXXXXX)
+
+            echo "Fetching [$label]: $url"
+            curl -fsSL --retry 3 --retry-delay 5 --max-time 30 "$url" -o "$src_tmp"
+
+            # 校验非空且非 HTML 报错页，避免上游波动污染现有 rules/SNS.list
+            if [ ! -s "$src_tmp" ]; then
+              echo "::error::Downloaded file is empty for [$label]: $url"
+              exit 1
+            fi
+            if grep -qiE '<!DOCTYPE|<html' "$src_tmp"; then
+              echo "::error::Downloaded file looks like an HTML error page for [$label]: $url"
+              exit 1
+            fi
+
             {
               printf '\n# === %s ===\n' "$label"
-              curl -fsSL --retry 3 --retry-delay 2 "$url" \
-                | tr -d '\r' | grep -Ev '^\s*(#|//|$)'
-            } >> "$out"
+              tr -d '\r' < "$src_tmp" | grep -Ev '^\s*(#|;|//|$)'
+            } >> "$tmp_out"
           }
 
           # Facebook
           append_source "fmz200 / wool_scripts (Facebook.list)" \
             "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/Facebook.list"
+          append_source "blackmatrix7 / Facebook.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Facebook/Facebook.list"
+          # Instagram
+          append_source "blackmatrix7 / Instagram.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Instagram/Instagram.list"
+          # Threads
+          append_source "blackmatrix7 / Threads.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Threads/Threads.list"
           # 小红书
           append_source "fmz200 / wool_scripts (RedBook.list)" \
             "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/RedBook.list"
@@ -46,12 +72,22 @@ jobs:
           append_source "blackmatrix7 / Reddit.list" \
             "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Reddit/Reddit.list"
 
-          awk '/^\s*#/ || !seen[$0]++' "$out" > "${out}.tmp" && mv "${out}.tmp" "$out"
+          # 保留所有 # 分组注释，对规则行全局去重并校验总行数
+          awk '/^\s*#/ || !seen[$0]++' "$tmp_out" > "${tmp_out}.dedup"
+          rule_count=$(grep -Ev '^\s*(#|$)' "${tmp_out}.dedup" | wc -l | tr -d ' ')
+          if [ "$rule_count" -lt 20 ]; then
+            echo "::error::Merged SNS rule count ($rule_count) is unexpectedly low, aborting."
+            exit 1
+          fi
+
+          # 全部校验通过后原子替换正式规则文件
+          mv "${tmp_out}.dedup" "$out"
+          echo "Successfully updated $out ($rule_count unique rules)."
 
       - name: Commit SNS List Safely
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add rules/SNS.list
           if ! git diff --staged --quiet; then
             git commit -m "chore: sync SNS.list"
