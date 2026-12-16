@@ -2,7 +2,7 @@ name: Sync Reject Rules
 
 on:
   schedule:
-    - cron: '0 20 * * *'
+    - cron: '0 20 * * *' # 每天北京时间 04:00
   workflow_dispatch:
 
 permissions:
@@ -14,16 +14,35 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Fetch and Merge Reject Rules
+      - name: Fetch and Merge Reject Rules with Comments
         run: |
           mkdir -p rules
-          curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/apple_update.list \
-            https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/rejectAd.list \
-            https://raw.githubusercontent.com/ConnersHua/RuleGo/master/Surge/Ruleset/Extra/Reject/Advertising.list \
-          | tr -d '\r' | grep -Ev '^\s*(#|//|$)' | awk '!seen[$0]++' > rules/Reject.list
+          out="rules/Reject.list"
+          : > "$out"
 
-      - name: Commit Reject List
+          append_source() {
+            local label="$1"
+            local url="$2"
+            {
+              printf '\n# === %s ===\n' "$label"
+              curl -fsSL --retry 3 --retry-delay 2 "$url" \
+                | tr -d '\r' | grep -Ev '^\s*(#|//|$)'
+            } >> "$out"
+          }
+
+          # 屏蔽系统更新
+          append_source "fmz200 / wool_scripts (apple_update.list)" \
+            "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/apple_update.list"
+          # 去广告合集
+          append_source "fmz200 / wool_scripts (rejectAd.list)" \
+            "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Loon/rule/rejectAd.list"
+          # 广告拦截补充
+          append_source "ConnersHua / RuleGo (Advertising.list)" \
+            "https://raw.githubusercontent.com/ConnersHua/RuleGo/master/Surge/Ruleset/Extra/Reject/Advertising.list"
+
+          awk '/^\s*#/ || !seen[$0]++' "$out" > "${out}.tmp" && mv "${out}.tmp" "$out"
+
+      - name: Commit Reject List Safely
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
