@@ -1,3 +1,5 @@
+
+# === fmz200 / wool_scripts (apple_update.list) ===
 DOMAIN,ns.itunes.apple.com
 DOMAIN,appldnld.apple.com
 DOMAIN,mesu.apple.com
@@ -7,6 +9,7 @@ DOMAIN-SUFFIX,iadsdk.apple.com
 DOMAIN-SUFFIX,ads.internal.unity3d.com
 DOMAIN-SUFFIX,ads.prd.ie.internal.unity3d.com
 DOMAIN-SUFFIX,unityads.unity3d.com
+# === fmz200 / wool_scripts (rejectAd.list) ===
 DOMAIN-SUFFIX, v3.fstats.xyz
 DOMAIN-SUFFIX, wss.haoyundmn.com
 DOMAIN-SUFFIX, new.xiongzhangad.com
@@ -2668,6 +2671,7 @@ DOMAIN, zgsdk.zhugeio.com
 DOMAIN-SUFFIX, zedo.com
 DOMAIN-SUFFIX, d8.zedo.com
 DOMAIN-SUFFIX, z1.zedo.com
+# === ConnersHua / RuleGo (Advertising.list) ===
 DOMAIN-KEYWORD,adservice
 DOMAIN-SUFFIX,17gouwuba.com
 DOMAIN-SUFFIX,186078.com
