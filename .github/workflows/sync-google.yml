@@ -2,7 +2,7 @@ name: Sync Google Rules
 
 on:
   schedule:
-    - cron: '20 20 * * *'
+    - cron: '20 20 * * *' # 每天北京时间 04:20
   workflow_dispatch:
 
 permissions:
@@ -14,16 +14,35 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Fetch and Merge Google Rules
+      - name: Fetch and Merge Google Rules with Comments
         run: |
           mkdir -p rules
-          curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/GoogleVoice/GoogleVoice.list \
-            https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/YouTube/YouTube.list \
-            https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Google/Google.list \
-          | tr -d '\r' | grep -Ev '^\s*(#|//|$)' | awk '!seen[$0]++' > rules/Google.list
+          out="rules/Google.list"
+          : > "$out"
 
-      - name: Commit Google List
+          append_source() {
+            local label="$1"
+            local url="$2"
+            {
+              printf '\n# === %s ===\n' "$label"
+              curl -fsSL --retry 3 --retry-delay 2 "$url" \
+                | tr -d '\r' | grep -Ev '^\s*(#|//|$)'
+            } >> "$out"
+          }
+
+          # Google Voice
+          append_source "blackmatrix7 / GoogleVoice.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/GoogleVoice/GoogleVoice.list"
+          # YouTube
+          append_source "blackmatrix7 / YouTube.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/YouTube/YouTube.list"
+          # Google 服务
+          append_source "blackmatrix7 / Google.list" \
+            "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Loon/Google/Google.list"
+
+          awk '/^\s*#/ || !seen[$0]++' "$out" > "${out}.tmp" && mv "${out}.tmp" "$out"
+
+      - name: Commit Google List Safely
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
